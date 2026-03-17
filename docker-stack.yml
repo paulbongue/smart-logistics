@@ -1,0 +1,119 @@
+version: "3.8"
+
+services:
+
+  # ════════════════════════════════════════
+  #  BASE DE DONNÉES COMMANDES (PostgreSQL)
+  # ════════════════════════════════════════
+  postgres-commandes:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: commandes_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - logistics-network
+    deploy:
+      replicas: 1                   # 1 seule instance pour la DB (cohérence données)
+      restart_policy:
+        condition: on-failure
+
+  # ════════════════════════════════════════
+  #  BASE DE DONNÉES LIVRAISONS (MongoDB)
+  # ════════════════════════════════════════
+  mongo-livraisons:
+    image: mongo:7.0
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - logistics-network
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  # ════════════════════════════════════════
+  #  SERVICE COMMANDES (FastAPI)
+  # ════════════════════════════════════════
+  service-commandes:
+    image: smart-logistics/commandes:latest
+    build:
+      context: ./services-commandes      # utilisé uniquement avec docker-compose
+    environment:
+      DATABASE_URL: postgresql://user:password@postgres-commandes:5432/commandes_db
+    ports:
+      - "8000:8000"
+    networks:
+      - logistics-network
+    depends_on:
+      - postgres-commandes
+    deploy:
+      replicas: 3                        # ✅ 3 replicas requis
+      update_config:
+        parallelism: 1                   # Mise à jour 1 conteneur à la fois
+        delay: 10s                       # Attente 10s entre chaque mise à jour
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+
+  # ════════════════════════════════════════
+  #  SERVICE LIVRAISONS (Apollo/GraphQL)
+  # ════════════════════════════════════════
+  service-livraisons:
+    image: smart-logistics/livraisons:latest
+    build:
+      context: ./services-livraisons
+    environment:
+      MONGO_URL: mongodb://mongo-livraisons:27017/livraisons_db
+    ports:
+      - "4000:4000"
+    networks:
+      - logistics-network
+    depends_on:
+      - mongo-livraisons
+    deploy:
+      replicas: 3                        # ✅ 3 replicas requis
+      update_config:
+        parallelism: 1
+        delay: 10s
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+
+  # ════════════════════════════════════════
+  #  MONITORING : PORTAINER
+  # ════════════════════════════════════════
+  portainer:
+    image: portainer/portainer-ce:latest
+    ports:
+      - "9000:9000"
+    volumes:
+      # Accès au socket Docker pour surveiller le Swarm
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+    networks:
+      - logistics-network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager         # Doit tourner sur le nœud manager
+
+# ════════════════════════════════════════
+#  RÉSEAU OVERLAY (communication inter-services)
+# ════════════════════════════════════════
+networks:
+  logistics-network:
+    driver: overlay                      # ✅ Réseau overlay pour Docker Swarm
+
+# ════════════════════════════════════════
+#  VOLUMES PERSISTANTS
+# ════════════════════════════════════════
+volumes:
+  postgres_data:
+  mongo_data:
+  portainer_data:

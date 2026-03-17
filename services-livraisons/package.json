@@ -1,0 +1,14 @@
+{
+  "name": "services-livraisons",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "nodemon src/index.js"
+  },
+  "dependencies": {
+    "@apollo/server": "^4.10.0",
+    "graphql": "^16.8.1",
+    "mongoose": "^8.3.0"
+  }
+}
